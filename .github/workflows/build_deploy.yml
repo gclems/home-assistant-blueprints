@@ -42,7 +42,6 @@ jobs:
   deploy:
     name: Deploy to Home Assistant
     needs: build
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
 
     permissions:
