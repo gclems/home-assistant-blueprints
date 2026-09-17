@@ -50,6 +50,7 @@ jobs:
 
     env:
       HA_HOST: homeserver
+      HA_SSH_USER: gclems
       HA_CONFIG_DIR: /srv/homeassistant
       HA_API_URL: http://homeserver:8123
       RELEASES_TO_KEEP: 5
@@ -87,7 +88,7 @@ jobs:
         run: |
           RELEASE_DIR="$HA_CONFIG_DIR/releases/${{ steps.release.outputs.name }}"
 
-          ssh -i ~/.ssh/ha-deploy "$HA_HOST" "mkdir -p '$RELEASE_DIR'"
+          ssh -i ~/.ssh/ha-deploy "$HA_SSH_USER@$HA_HOST" "mkdir -p '$RELEASE_DIR'"
 
           # blueprints/ n'est jamais poussé : ce dossier est géré par HA lui-même
           # (import via UI), et son inclusion casse le déploiement puisqu'il est
@@ -95,13 +96,13 @@ jobs:
           rsync -az --delete \
             -e "ssh -i ~/.ssh/ha-deploy" \
             --exclude 'blueprints/' \
-            build/ "$HA_HOST:$RELEASE_DIR/"
+            build/ "$HA_SSH_USER@$HA_HOST:$RELEASE_DIR/"
 
       - name: Switch symlinks atomically
         run: |
           RELEASE_DIR="$HA_CONFIG_DIR/releases/${{ steps.release.outputs.name }}"
 
-          ssh -i ~/.ssh/ha-deploy "$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASE_DIR" <<'EOF'
+          ssh -i ~/.ssh/ha-deploy "$HA_SSH_USER@$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASE_DIR" <<'EOF'
             set -euo pipefail
             CONFIG_DIR="$1"
             RELEASE_DIR="$2"
@@ -147,7 +148,7 @@ jobs:
 
       - name: Clean up old releases
         run: |
-          ssh -i ~/.ssh/ha-deploy "$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASES_TO_KEEP" <<'EOF'
+          ssh -i ~/.ssh/ha-deploy "$HA_SSH_USER@$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASES_TO_KEEP" <<'EOF'
             set -euo pipefail
             cd "$1/releases"
             ls -1t | tail -n +"$(( $2 + 1 ))" | xargs -r rm -rf
