@@ -1,0 +1,27 @@
+alias: Interrupteurs smart button Hue
+description: >
+  Gère tous les Philips Hue Smart Button (ZHA), quel que soit leur nombre.
+  L'area cible est résolue dynamiquement à partir de l'area assignée au
+  device dans Home Assistant : ajouter, retirer ou déplacer un smart button
+  ne nécessite aucune modification de cette automation.
+mode: parallel
+max: 20
+
+triggers:
+  - trigger: event
+    event_type: zha_event
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% set e = trigger.event.data %}
+      {{ device_attr(e.device_id, 'manufacturer') == 'Signify Netherlands B.V.'
+         and e.endpoint_id == 1
+         and e.cluster_id == 64512
+         and e.command == 'on_press'
+         and area_id(e.device_id) is not none }}
+
+actions:
+  - action: script.toggle_eclairage_synchronise
+    data:
+      area: "{{ area_id(trigger.event.data.device_id) }}"

@@ -1,0 +1,155 @@
+name: Build & deploy Home Assistant configuration
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  # ==========================================================
+  # Build & validate configuration
+  # ==========================================================
+
+  build:
+    name: Build configuration
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Build configuration
+        run: ./build.sh
+
+      - name: Validate configuration
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/build:/config" \
+            ghcr.io/home-assistant/home-assistant:stable \
+            python3 -m homeassistant --config /config --script check_config
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: home-assistant-config
+          path: build/
+
+  # ==========================================================
+  # Deploy to home server
+  # ==========================================================
+
+  deploy:
+    name: Deploy to Home Assistant
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
+
+    env:
+      HA_HOST: homeserver
+      HA_CONFIG_DIR: /srv/homeassistant
+      HA_API_URL: http://homeserver:8123
+      RELEASES_TO_KEEP: 5
+
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: home-assistant-config
+          path: build/
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ env.HA_HOST }}
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' '${{ secrets.SSH_PRIVATE_KEY }}' > ~/.ssh/ha-deploy
+          chmod 600 ~/.ssh/ha-deploy
+
+          ssh-keyscan -H "$HA_HOST" >> ~/.ssh/known_hosts
+
+      - name: Compute release name
+        id: release
+        run: echo "name=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release files
+        run: |
+          RELEASE_DIR="$HA_CONFIG_DIR/releases/${{ steps.release.outputs.name }}"
+
+          ssh -i ~/.ssh/ha-deploy "$HA_HOST" "mkdir -p '$RELEASE_DIR'"
+
+          # blueprints/ n'est jamais poussé : ce dossier est géré par HA lui-même
+          # (import via UI), et son inclusion casse le déploiement puisqu'il est
+          # protégé en écriture depuis l'extérieur.
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/ha-deploy" \
+            --exclude 'blueprints/' \
+            build/ "$HA_HOST:$RELEASE_DIR/"
+
+      - name: Switch symlinks atomically
+        run: |
+          RELEASE_DIR="$HA_CONFIG_DIR/releases/${{ steps.release.outputs.name }}"
+
+          ssh -i ~/.ssh/ha-deploy "$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASE_DIR" <<'EOF'
+            set -euo pipefail
+            CONFIG_DIR="$1"
+            RELEASE_DIR="$2"
+
+            # Un fichier/dossier réel (pas déjà un symlink) est supprimé avant
+            # d'être remplacé par le symlink — pas de backup local, celui-ci
+            # étant déjà géré en dehors de ce pipeline. `ln -sfn` seul ne
+            # suffit pas ici : il ne peut pas écraser un vrai dossier
+            # (packages/, themes/), seulement un fichier ou un symlink existant.
+            for entry in configuration.yaml automations.yaml scripts.yaml scenes.yaml packages themes; do
+              source="$RELEASE_DIR/$entry"
+              target="$CONFIG_DIR/$entry"
+
+              [ -e "$source" ] || continue
+
+              if [ -e "$target" ] && [ ! -L "$target" ]; then
+                rm -rf "$target"
+              fi
+
+              ln -sfn "$source" "$target"
+            done
+          EOF
+
+      - name: Reload Home Assistant
+        run: |
+          # Équivalent du bouton "Recharger tout" de Outils de développement
+          # > YAML : appelle le reload de chaque domaine qui en expose un
+          # (automation, script, scene, input_text, ...), recharge les thèmes
+          # et les templates Jinja custom, et fait tourner un check_config
+          # interne avant d'appliquer quoi que ce soit (rien n'est rechargé
+          # si ce check échoue). `packages/` est couvert de la même façon que
+          # pour les reloads individuels : son contenu est fusionné dans la
+          # config au moment du parsing, donc repris par les domaines qu'il
+          # alimente. Reste non couvert : un changement touchant
+          # configuration.yaml lui-même (nouvelle intégration top-level) ou un
+          # domaine qui n'expose pas de reload YAML — un restart complet est
+          # alors nécessaire.
+          curl -sf -X POST \
+            -H "Authorization: Bearer ${{ secrets.HA_LONG_LIVED_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "$HA_API_URL/api/services/homeassistant/reload_all"
+
+      - name: Clean up old releases
+        run: |
+          ssh -i ~/.ssh/ha-deploy "$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASES_TO_KEEP" <<'EOF'
+            set -euo pipefail
+            cd "$1/releases"
+            ls -1t | tail -n +"$(( $2 + 1 ))" | xargs -r rm -rf
+          EOF

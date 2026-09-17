@@ -1,0 +1,149 @@
+alias: Interrupteurs dimmer Hue
+description: >
+  Gère tous les Philips Hue Dimmer Switch (ZHA), quel que soit leur nombre.
+  L'area cible est résolue dynamiquement à partir de l'area assignée au
+  device dans Home Assistant : ajouter, retirer ou déplacer un dimmer switch
+  ne nécessite aucune modification de cette automation.
+mode: parallel
+max: 20
+
+triggers:
+  - trigger: event
+    event_type: zha_event
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% set e = trigger.event.data %}
+      {{ device_attr(e.device_id, 'manufacturer') == 'Signify Netherlands B.V.'
+         and e.endpoint_id == 1
+         and e.cluster_id == 64512
+         and e.command in [
+           'on_short_release', 'on_hold',
+           'up_short_release', 'up_hold',
+           'down_short_release', 'down_hold',
+           'off_short_release', 'off_hold'
+         ]
+         and e.args.button in ['on', 'up', 'down', 'off']
+         and area_id(e.device_id) is not none }}
+
+actions:
+  - variables:
+      target_area: "{{ area_id(trigger.event.data.device_id) }}"
+
+  - choose:
+      # ============================================================
+      # POWER — SHORT PRESS -> Toggle lights using Natural Light
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'on_short_release' }}
+        sequence:
+          - action: script.toggle_eclairage_synchronise
+            data:
+              area: "{{ target_area }}"
+
+      # ============================================================
+      # POWER — HOLD -> No action defined
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'on_hold' }}
+        sequence: []
+
+      # ============================================================
+      # BRIGHTNESS + — SHORT PRESS -> Increase brightness by 5%
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'up_short_release' }}
+        sequence:
+          - action: light.turn_on
+            target:
+              area_id: "{{ target_area }}"
+            data:
+              brightness_step_pct: 5
+
+      # ============================================================
+      # BRIGHTNESS + — HOLD -> Increase brightness by 10%
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'up_hold' }}
+        sequence:
+          - action: light.turn_on
+            target:
+              area_id: "{{ target_area }}"
+            data:
+              brightness_step_pct: 10
+
+      # ============================================================
+      # BRIGHTNESS - — SHORT PRESS -> Decrease brightness by 5%
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'down_short_release' }}
+        sequence:
+          - action: light.turn_on
+            target:
+              area_id: "{{ target_area }}"
+            data:
+              brightness_step_pct: -5
+
+      # ============================================================
+      # BRIGHTNESS - — HOLD -> Decrease brightness by 10%
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'down_hold' }}
+        sequence:
+          - action: light.turn_on
+            target:
+              area_id: "{{ target_area }}"
+            data:
+              brightness_step_pct: -10
+
+      # ============================================================
+      # HUE / OFF — SHORT PRESS -> Toggle Natural Light
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'off_short_release' }}
+        sequence:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: >
+                      {{ target_area in
+                         states('input_text.natural_light_areas').split(';')
+                         | map('trim')
+                         | reject('equalto', '')
+                         | list }}
+                sequence:
+                  - action: script.natural_light_disable_area
+                    data:
+                      area: "{{ target_area }}"
+            default:
+              - action: script.natural_light_enable_area
+                data:
+                  area: "{{ target_area }}"
+
+      # ============================================================
+      # HUE / OFF — HOLD -> Turn off all lights in the area
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.command == 'off_hold' }}
+        sequence:
+          - action: script.toggle_eclairage_synchronise
+            data:
+              area: "{{ target_area }}"
+              state: "off"

@@ -18,11 +18,6 @@ if [[ -d "$ROOT_DIR/packages" ]]; then
     cp -R "$ROOT_DIR/packages" "$BUILD_DIR/packages"
 fi
 
-echo "==> Copying blueprints"
-if [[ -d "$ROOT_DIR/blueprints" ]]; then
-    cp -R "$ROOT_DIR/blueprints" "$BUILD_DIR/blueprints"
-fi
-
 echo "==> Copying themes"
 if [[ -d "$ROOT_DIR/themes" ]]; then
     cp -R "$ROOT_DIR/themes" "$BUILD_DIR/themes"
