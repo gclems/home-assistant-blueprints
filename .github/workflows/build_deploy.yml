@@ -100,23 +100,29 @@ jobs:
 
       - name: Switch symlinks atomically
         run: |
-          RELEASE_DIR="$HA_CONFIG_DIR/releases/${{ steps.release.outputs.name }}"
+          RELEASE_NAME="${{ steps.release.outputs.name }}"
 
-          ssh -i ~/.ssh/ha-deploy "$HA_SSH_USER@$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASE_DIR" <<'EOF'
+          ssh -i ~/.ssh/ha-deploy "$HA_SSH_USER@$HA_HOST" bash -s -- "$HA_CONFIG_DIR" "$RELEASE_NAME" <<'EOF'
             set -euo pipefail
             CONFIG_DIR="$1"
-            RELEASE_DIR="$2"
+            RELEASE_NAME="$2"
 
             # Un fichier/dossier réel (pas déjà un symlink) est supprimé avant
             # d'être remplacé par le symlink — pas de backup local, celui-ci
             # étant déjà géré en dehors de ce pipeline. `ln -sfn` seul ne
             # suffit pas ici : il ne peut pas écraser un vrai dossier
             # (packages/, themes/), seulement un fichier ou un symlink existant.
+            #
+            # Le lien est créé en relatif (releases/<ts>/entry), pas en absolu :
+            # $CONFIG_DIR est un chemin hôte (/srv/homeassistant) qui n'existe
+            # pas dans le conteneur HA, où ce même dossier est monté sur
+            # /config. Un lien absolu résout sur l'hôte mais pas depuis le
+            # conteneur ; un lien relatif résout pareil des deux côtés.
             for entry in configuration.yaml automations.yaml scripts.yaml scenes.yaml packages themes; do
-              source="$RELEASE_DIR/$entry"
+              source="releases/$RELEASE_NAME/$entry"
               target="$CONFIG_DIR/$entry"
 
-              [ -e "$source" ] || continue
+              [ -e "$CONFIG_DIR/$source" ] || continue
 
               if [ -e "$target" ] && [ ! -L "$target" ]; then
                 rm -rf "$target"
