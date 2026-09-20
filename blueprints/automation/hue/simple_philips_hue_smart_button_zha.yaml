@@ -6,7 +6,7 @@ blueprint:
     Short press toggles the synchronized lighting of the selected area.
 
     The actual lighting behavior is delegated to
-    script.toggle_eclairage_synchronise.
+    script.synchronized_lights_toggle.
   domain: automation
   source_url: https://github.com/gclems/home-assistant-blueprints
 
@@ -46,6 +46,6 @@ conditions:
          and e.command == 'on_press' }}
 
 actions:
-  - action: script.toggle_eclairage_synchronise
+  - action: script.synchronized_lights_toggle
     data:
       area: "{{ target_area }}"

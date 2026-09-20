@@ -22,6 +22,6 @@ conditions:
          and area_id(e.device_id) is not none }}
 
 actions:
-  - action: script.toggle_eclairage_synchronise
+  - action: script.synchronized_lights_toggle
     data:
       area: "{{ area_id(trigger.event.data.device_id) }}"

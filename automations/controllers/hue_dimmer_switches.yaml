@@ -40,7 +40,7 @@ actions:
             value_template: >-
               {{ trigger.event.data.command == 'on_short_release' }}
         sequence:
-          - action: script.toggle_eclairage_synchronise
+          - action: script.synchronized_lights_toggle
             data:
               area: "{{ target_area }}"
 
@@ -143,7 +143,7 @@ actions:
             value_template: >-
               {{ trigger.event.data.command == 'off_hold' }}
         sequence:
-          - action: script.toggle_eclairage_synchronise
+          - action: script.synchronized_lights_toggle
             data:
               area: "{{ target_area }}"
               state: "off"
