@@ -4,15 +4,56 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 jobs:
+  # ==========================================================
+  # Detect which parts of the repository changed
+  # ==========================================================
+
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: read
+
+    outputs:
+      # workflow_dispatch force toujours le build et le déploiement.
+      build: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.build == 'true' }}
+      deploy: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.deploy == 'true' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Filter changed paths
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            # blueprints/ n'est jamais déployé, mais build.sh y vérifie les
+            # références de scripts : il fait donc partie du build, pas du deploy.
+            build:
+              - 'src/**'
+              - 'blueprints/**'
+              - 'build.sh'
+              - '.github/workflows/build_deploy.yml'
+            deploy:
+              - 'src/**'
+              - 'build.sh'
+
   # ==========================================================
   # Build & validate configuration
   # ==========================================================
 
   build:
     name: Build configuration
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -41,7 +82,10 @@ jobs:
 
   deploy:
     name: Deploy to Home Assistant
-    needs: build
+    needs: [changes, build]
+    # Jamais depuis une PR ; et build est skippé si rien ne le concerne, ce
+    # qui skippe aussi ce job.
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
 
     permissions:

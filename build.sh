@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="$ROOT_DIR/src"
 BUILD_DIR="$ROOT_DIR/build"
 
 echo "==> Cleaning build directory"
@@ -11,16 +12,16 @@ rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 
 echo "==> Copying configuration"
-cp "$ROOT_DIR/configuration.yaml" "$BUILD_DIR/configuration.yaml"
+cp "$SRC_DIR/configuration.yaml" "$BUILD_DIR/configuration.yaml"
 
 echo "==> Copying packages"
-if [[ -d "$ROOT_DIR/packages" ]]; then
-    cp -R "$ROOT_DIR/packages" "$BUILD_DIR/packages"
+if [[ -d "$SRC_DIR/packages" ]]; then
+    cp -R "$SRC_DIR/packages" "$BUILD_DIR/packages"
 fi
 
 echo "==> Copying themes"
-if [[ -d "$ROOT_DIR/themes" ]]; then
-    cp -R "$ROOT_DIR/themes" "$BUILD_DIR/themes"
+if [[ -d "$SRC_DIR/themes" ]]; then
+    cp -R "$SRC_DIR/themes" "$BUILD_DIR/themes"
 fi
 
 echo "==> Building automations.yaml"
@@ -34,7 +35,7 @@ while IFS= read -r -d '' file; do
     sed '1s/^/- /; 2,$s/^/  /' "$file"
     echo
 done < <(
-    find "$ROOT_DIR/automations" \
+    find "$SRC_DIR/automations" \
         -type f \
         -name '*.yaml' \
         -print0 |
@@ -55,12 +56,52 @@ while IFS= read -r -d '' file; do
     sed 's/^/  /' "$file"
     echo
 done < <(
-    find "$ROOT_DIR/scripts" \
+    find "$SRC_DIR/scripts" \
         -type f \
         -name '*.yaml' \
         -print0 |
     sort -z
 ) >> "$BUILD_DIR/scripts.yaml"
+
+echo "==> Checking script references"
+
+# L'id d'un script est le nom de son fichier (cf. ci-dessus) ou sa clé sous
+# `script:` dans un package. Tout `script.<id>` référencé doit exister.
+defined_scripts="$(
+    {
+        grep -oE '^[a-z0-9_]+:' "$BUILD_DIR/scripts.yaml" | tr -d ':'
+        # Clés de premier niveau sous `script:` dans les packages
+        find "$BUILD_DIR/packages" -type f -name '*.yaml' -print0 2>/dev/null |
+            xargs -0 -r awk '
+                /^[^ #]/ { in_script = ($0 ~ /^script:/) }
+                in_script && /^  [a-z0-9_]+:/ { sub(/^  /, ""); sub(/:.*/, ""); print }
+            '
+    } | sort -u
+)"
+
+# Services natifs du domaine `script`, qui ne désignent pas un script utilisateur
+builtin_services="turn_on turn_off toggle reload"
+
+missing=0
+while IFS=: read -r file ref; do
+    id="${ref#script.}"
+    [[ " $builtin_services " == *" $id "* ]] && continue
+    if ! grep -qx "$id" <<<"$defined_scripts"; then
+        echo "ERROR: $file references unknown script '$ref'" >&2
+        missing=1
+    fi
+done < <(
+    grep -rnoE '(^|[^a-zA-Z0-9_.])script\.[a-z0-9_]+' \
+        "$SRC_DIR/automations" "$ROOT_DIR/blueprints" \
+        "$SRC_DIR/packages" "$SRC_DIR/scripts" 2>/dev/null |
+        sed -E 's/^([^:]+):([0-9]+):[^s]*(script\.[a-z0-9_]+)$/\1:\3/' |
+        sort -u
+)
+
+if [[ "$missing" -ne 0 ]]; then
+    echo "==> Build failed: unknown script id(s). The id of a script is its file name without .yaml." >&2
+    exit 1
+fi
 
 echo "==> Building scenes.yaml"
 
@@ -69,12 +110,12 @@ echo "==> Building scenes.yaml"
     echo
 } > "$BUILD_DIR/scenes.yaml"
 
-if [[ -d "$ROOT_DIR/scenes" ]]; then
+if [[ -d "$SRC_DIR/scenes" ]]; then
     while IFS= read -r -d '' file; do
         sed '1s/^/- /; 2,$s/^/  /' "$file"
         echo
     done < <(
-        find "$ROOT_DIR/scenes" \
+        find "$SRC_DIR/scenes" \
             -type f \
             -name '*.yaml' \
             -print0 |
