@@ -1,0 +1,75 @@
+alias: Changer la couleur d'une lumière
+description: >
+  Applique une couleur et/ou une luminosité à une lumière et désactive
+  Natural Light pour sa pièce, afin que le réglage ne soit pas écrasé par la
+  mise à jour automatique.
+
+  Si la lumière ne gère pas la couleur, seule la luminosité est appliquée.
+  Si rien n'est applicable, le script ne fait rien et Natural Light reste actif.
+
+  Natural Light sera réactivé au prochain appel de « Toggle éclairage synchronisé »
+  sur cette pièce.
+
+fields:
+  entity:
+    name: Lumière
+    description: Lumière à régler
+    required: true
+    selector:
+      entity:
+        domain: light
+
+  color:
+    name: Couleur
+    description: >
+      Couleur RGB à appliquer. Ignorée si la lumière ne gère pas la couleur.
+      Laisser vide pour conserver la couleur actuelle.
+    required: false
+    selector:
+      color_rgb: {}
+
+  brightness_pct:
+    name: Luminosité
+    description: Laisser vide pour conserver la luminosité actuelle
+    required: false
+    selector:
+      number:
+        min: 1
+        max: 100
+        unit_of_measurement: "%"
+
+sequence:
+  - variables:
+      light_area: "{{ area_id(entity) }}"
+      supports_color: >
+        {{ state_attr(entity, 'supported_color_modes') | default([], true)
+           | select('in', ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'])
+           | list | count > 0 }}
+      apply_color: "{{ (color is defined and color | length > 0) and supports_color }}"
+      apply_brightness: "{{ brightness_pct is defined and brightness_pct | int(0) > 0 }}"
+
+  # Rien d'applicable (ex. couleur seule sur une lumière blanche) : on ne
+  # touche ni à la lumière ni à Natural Light.
+  - condition: template
+    value_template: "{{ apply_color or apply_brightness }}"
+
+  # Désactiver Natural Light avant le réglage pour éviter qu'un passage de la
+  # mise à jour automatique ne l'écrase.
+  - if:
+      - condition: template
+        value_template: "{{ light_area is not none }}"
+    then:
+      - action: script.natural_light_disable_area
+        data:
+          area: "{{ light_area }}"
+
+  - action: light.turn_on
+    target:
+      entity_id: "{{ entity }}"
+    data: >
+      {% set d = {'transition': 1} %}
+      {% if apply_color %}{% set d = dict(d, rgb_color=color) %}{% endif %}
+      {% if apply_brightness %}{% set d = dict(d, brightness_pct=brightness_pct | int) %}{% endif %}
+      {{ d }}
+
+mode: queued
