@@ -1,0 +1,208 @@
+blueprint:
+  name: Simple Philips Hue Tap Dial — ZHA
+  description: >
+    Controls up to four areas using a Philips Hue Tap Dial (RDM002)
+    connected directly to ZHA. Each button is bound to one area.
+
+    Controls:
+
+    - Button N short press: toggle synchronized lighting for the area of button N
+    - Button N hold: no action
+    - Dial rotation: change the brightness of the lights that are already on
+      in all the configured areas. Lights that are off stay off, and turning
+      the dial down never turns a light off. Natural Light is disabled for
+      every area whose brightness was changed, so the manual setting is not
+      overwritten by the next live update.
+
+    Buttons are read from the Signify proprietary 0xFC00 cluster and the dial
+    from the Level Control `step_with_on_off` command, both exposed by the ZHA
+    RDM002 quirk. Native On/Off and Scene commands are ignored.
+  domain: automation
+  source_url: https://github.com/gclems/home-assistant-blueprints
+
+  input:
+    controller:
+      name: Hue Tap Dial
+      description: Select the Philips Hue Tap Dial connected through ZHA.
+      selector:
+        device:
+          filter:
+            - integration: zha
+              manufacturer: Signify Netherlands B.V.
+              model: RDM002
+
+    area_1:
+      name: Button 1 — area
+      description: Area controlled by button 1. Leave empty to disable the button.
+      default: ""
+      selector:
+        area: {}
+
+    area_2:
+      name: Button 2 — area
+      description: Area controlled by button 2. Leave empty to disable the button.
+      default: ""
+      selector:
+        area: {}
+
+    area_3:
+      name: Button 3 — area
+      description: Area controlled by button 3. Leave empty to disable the button.
+      default: ""
+      selector:
+        area: {}
+
+    area_4:
+      name: Button 4 — area
+      description: Area controlled by button 4. Leave empty to disable the button.
+      default: ""
+      selector:
+        area: {}
+
+    dial_sensitivity:
+      name: Dial sensitivity
+      description: >
+        Multiplier applied to the step sent by the dial (0–255 brightness
+        scale). 1 keeps the step chosen by the device, which already grows
+        with the rotation speed.
+      default: 1
+      selector:
+        number:
+          min: 0.25
+          max: 4
+          step: 0.25
+          mode: slider
+
+variables:
+  controller_device: !input controller
+  sensitivity: !input dial_sensitivity
+  button_areas:
+    button_1: !input area_1
+    button_2: !input area_2
+    button_3: !input area_3
+    button_4: !input area_4
+  dial_areas: >-
+    {{ button_areas.values() | reject('equalto', '') | reject('none')
+       | unique | list }}
+
+# Queued so that consecutive dial steps are applied in order, each one
+# reading the brightness left by the previous one.
+mode: queued
+max: 30
+
+triggers:
+  - trigger: event
+    event_type: zha_event
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% set e = trigger.event.data %}
+      {{ e.device_id == controller_device
+         and e.endpoint_id == 1
+         and (
+           (e.cluster_id == 64512
+            and e.command in [
+              'button_1_short_release', 'button_2_short_release',
+              'button_3_short_release', 'button_4_short_release'
+            ])
+           or
+           (e.cluster_id == 8 and e.command == 'step_with_on_off')
+         ) }}
+
+actions:
+  - choose:
+      # ============================================================
+      # BUTTON N — SHORT PRESS -> Toggle lights of the button's area
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: >-
+              {{ trigger.event.data.cluster_id == 64512
+                 and button_areas[trigger.event.data.args.button]
+                     | default('', true) != '' }}
+        sequence:
+          - action: script.synchronized_lights_toggle
+            data:
+              area: "{{ button_areas[trigger.event.data.args.button] }}"
+
+      # ============================================================
+      # DIAL — ROTATION -> Change brightness of lights already on
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.event.data.cluster_id == 8 }}"
+        sequence:
+          - variables:
+              step_mode: >-
+                {{ trigger.event.data.params.step_mode | string | lower }}
+              # step_mode 0 / Up = clockwise, 1 / Down = counter-clockwise
+              direction: >-
+                {{ 1 if step_mode == '0' or 'up' in step_mode else -1 }}
+              step: >-
+                {{ [((trigger.event.data.params.step_size | int(0))
+                     * (sensitivity | float(1))) | round(0) | int, 1] | max }}
+              affected_areas: >-
+                {% set ns = namespace(areas=[]) %}
+                {% for a in dial_areas %}
+                  {% if expand(area_entities(a))
+                        | selectattr('domain', 'eq', 'light')
+                        | selectattr('state', 'eq', 'on')
+                        | list | count > 0 %}
+                    {% set ns.areas = ns.areas + [a] %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.areas }}
+              lights_on: >-
+                {% set ns = namespace(lights=[]) %}
+                {% for a in affected_areas %}
+                  {% set ns.lights = ns.lights
+                     + (expand(area_entities(a))
+                        | selectattr('domain', 'eq', 'light')
+                        | selectattr('state', 'eq', 'on')
+                        | map(attribute='entity_id') | list) %}
+                {% endfor %}
+                {{ ns.lights | unique | list }}
+              # Lights that would go to 0 (i.e. off) are pinned to 1 instead.
+              lights_at_floor: >-
+                {{ (expand(lights_on)
+                    | selectattr('attributes.brightness', 'defined')
+                    | rejectattr('attributes.brightness', 'none')
+                    | selectattr('attributes.brightness', 'le', step)
+                    | map(attribute='entity_id') | list)
+                   if direction < 0 else [] }}
+              lights_stepped: >-
+                {{ lights_on | reject('in', lights_at_floor) | list }}
+
+          - condition: template
+            value_template: "{{ lights_on | count > 0 }}"
+
+          # Manual setting: keep Natural Light from overwriting it.
+          - repeat:
+              for_each: "{{ affected_areas }}"
+              sequence:
+                - action: script.natural_light_disable_area
+                  data:
+                    area: "{{ repeat.item }}"
+
+          - if:
+              - condition: template
+                value_template: "{{ lights_stepped | count > 0 }}"
+            then:
+              - action: light.turn_on
+                target:
+                  entity_id: "{{ lights_stepped }}"
+                data:
+                  brightness_step: "{{ direction * step }}"
+                  transition: 0.4
+
+          - if:
+              - condition: template
+                value_template: "{{ lights_at_floor | count > 0 }}"
+            then:
+              - action: light.turn_on
+                target:
+                  entity_id: "{{ lights_at_floor }}"
+                data:
+                  brightness: 1
+                  transition: 0.4
