@@ -89,4 +89,8 @@ sequence:
               area: "{{ area }}"
               force_all_on: true
 
-mode: single
+# Queued so that toggles from several controllers (or several Tap Dial buttons
+# pressed in a row) are all applied, one after the other, instead of being
+# dropped while a previous toggle is still running.
+mode: queued
+max: 10

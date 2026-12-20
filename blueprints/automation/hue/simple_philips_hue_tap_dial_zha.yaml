@@ -6,7 +6,8 @@ blueprint:
 
     Controls:
 
-    - Button N short press: toggle synchronized lighting for the area of button N
+    - Button N short press: toggle synchronized lighting for the area of button N,
+      as soon as the button is released (two quick presses toggle twice)
     - Button N hold: no action
     - Dial rotation: change the brightness of the lights that are already on
       in all the configured areas. Lights that are off stay off, and turning
@@ -85,10 +86,12 @@ variables:
     {{ button_areas.values() | reject('equalto', '') | reject('none')
        | unique | list }}
 
-# Queued so that consecutive dial steps are applied in order, each one
-# reading the brightness left by the previous one.
-mode: queued
+# Parallel: each dial step and each button press is handled as soon as it
+# arrives. In queued mode the steps piled up behind the Zigbee round-trips
+# of the previous ones and the dial lagged by several seconds.
+mode: parallel
 max: 30
+max_exceeded: silent
 
 triggers:
   - trigger: event
@@ -103,8 +106,8 @@ conditions:
          and (
            (e.cluster_id == 64512
             and e.command in [
-              'button_1_short_release', 'button_2_short_release',
-              'button_3_short_release', 'button_4_short_release'
+              'button_1_press_release', 'button_2_press_release',
+              'button_3_press_release', 'button_4_press_release'
             ])
            or
            (e.cluster_id == 8 and e.command == 'step_with_on_off')
@@ -134,11 +137,10 @@ actions:
             value_template: "{{ trigger.event.data.cluster_id == 8 }}"
         sequence:
           - variables:
-              step_mode: >-
-                {{ trigger.event.data.params.step_mode | string | lower }}
-              # step_mode 0 / Up = clockwise, 1 / Down = counter-clockwise
+              # step_mode 0 = clockwise (up), 1 = counter-clockwise (down)
               direction: >-
-                {{ 1 if step_mode == '0' or 'up' in step_mode else -1 }}
+                {{ 1 if (trigger.event.data.params.step_mode | int(1)) == 0
+                   else -1 }}
               step: >-
                 {{ [((trigger.event.data.params.step_size | int(0))
                      * (sensitivity | float(1))) | round(0) | int, 1] | max }}
@@ -177,9 +179,14 @@ actions:
           - condition: template
             value_template: "{{ lights_on | count > 0 }}"
 
-          # Manual setting: keep Natural Light from overwriting it.
+          # Manual setting: keep Natural Light from overwriting it. Only the
+          # areas still enrolled are passed, so after the first step of a
+          # rotation this costs nothing.
           - repeat:
-              for_each: "{{ affected_areas }}"
+              for_each: >-
+                {% set enrolled = states('input_text.natural_light_areas')
+                   .split(';') | map('trim') | reject('equalto', '') | list %}
+                {{ affected_areas | select('in', enrolled) | list }}
               sequence:
                 - action: script.natural_light_disable_area
                   data:
