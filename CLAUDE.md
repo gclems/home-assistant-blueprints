@@ -15,6 +15,7 @@ Configuration Home Assistant sous forme de fichiers unitaires, assemblés par `b
 - `src/` : tout ce qui est assemblé par `build.sh` puis déployé (`configuration.yaml`, `automations/`, `scripts/`, `scenes/`, `themes/`, `packages/`).
 - `src/automations/`, `src/scripts/`, `src/scenes/` : un fichier par élément, regroupés par thème.
 - `src/packages/` : copié tel quel, pour ce qui doit rester groupé (helpers + scripts associés).
+- `build.sh` assemble `src/automations/`, `src/scripts/` et `src/scenes/` dans `generated/` (chargé par les clés `automation generated:`, `script generated:` et `scene generated:` de `configuration.yaml`), **pas** dans `automations.yaml`, `scripts.yaml` et `scenes.yaml`. Ces trois fichiers appartiennent à Home Assistant, qui y enregistre ce qui est créé depuis l'interface (dont les automations issues d'un blueprint). Le CI ne les déploie jamais : ne pas revenir là-dessus, chaque déploiement effacerait ce que l'interface y a écrit. Pas de package non plus : en fusionnant un package, HA supprime les dictionnaires vides des scripts (`boolean: {}`).
 - `blueprints/` : versionné ici mais **jamais déployé par le CI** (dossier géré par HA, import via l'UI). Après une modification, le blueprint doit être ré-importé dans HA à la main.
 
 ## Vérifier

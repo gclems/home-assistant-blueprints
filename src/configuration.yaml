@@ -6,6 +6,12 @@ frontend:
 homeassistant:
   packages: !include_dir_named packages
 
+# automations.yaml, scripts.yaml et scenes.yaml appartiennent à Home Assistant
+# (éléments créés depuis l'interface) : le CI ne les déploie jamais. Le contenu
+# du dépôt est généré par build.sh dans generated/.
 automation: !include automations.yaml
+automation generated: !include generated/automations.yaml
 script: !include scripts.yaml
+script generated: !include generated/scripts.yaml
 scene: !include scenes.yaml
+scene generated: !include generated/scenes.yaml
