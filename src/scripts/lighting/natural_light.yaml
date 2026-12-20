@@ -240,32 +240,42 @@ sequence:
            | list }}
         {% endif %}
 
-  - if:
-      - condition: template
-        value_template: "{{ target_lights | length > 0 }}"
-    then:
-      - repeat:
-          for_each: "{{ target_lights }}"
-          sequence:
-            - choose:
-                - conditions:
-                    - condition: template
-                      value_template: |
-                        {{ 'color_temp' in
-                           state_attr(repeat.item, 'supported_color_modes') }}
-                  sequence:
-                    - action: light.turn_on
-                      target:
-                        entity_id: "{{ repeat.item }}"
-                      data:
-                        color_temp_kelvin: "{{ temperature | int }}"
-                        brightness_pct: "{{ brightness | int }}"
-                        transition: "{{ 0 if should_force_all_on else 1 }}"
+  # Les lumières sont réparties en deux groupes et chaque groupe reçoit une
+  # seule commande : Home Assistant l'envoie à toutes ses lumières en même
+  # temps. Une boucle lumière par lumière attendait la réponse Zigbee de
+  # chacune avant de passer à la suivante (environ 3 s pour une pièce).
+  - variables:
+      color_temp_lights: |
+        {% set ns = namespace(lights=[]) %}
+        {% for l in target_lights %}
+          {% if 'color_temp' in (state_attr(l, 'supported_color_modes') or []) %}
+            {% set ns.lights = ns.lights + [l] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.lights }}
+      brightness_only_lights: |
+        {{ target_lights | reject('in', color_temp_lights) | list }}
 
-              default:
-                - action: light.turn_on
-                  target:
-                    entity_id: "{{ repeat.item }}"
-                  data:
-                    brightness_pct: "{{ brightness | int }}"
-                    transition: "{{ 0 if should_force_all_on else 1 }}"
+  - parallel:
+      - if:
+          - condition: template
+            value_template: "{{ color_temp_lights | length > 0 }}"
+        then:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ color_temp_lights }}"
+            data:
+              color_temp_kelvin: "{{ temperature | int }}"
+              brightness_pct: "{{ brightness | int }}"
+              transition: "{{ 0 if should_force_all_on else 1 }}"
+
+      - if:
+          - condition: template
+            value_template: "{{ brightness_only_lights | length > 0 }}"
+        then:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ brightness_only_lights }}"
+            data:
+              brightness_pct: "{{ brightness | int }}"
+              transition: "{{ 0 if should_force_all_on else 1 }}"
