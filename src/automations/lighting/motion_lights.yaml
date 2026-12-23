@@ -1,0 +1,77 @@
+alias: Éclairage sur détection de mouvement
+description: >
+  Gère tous les capteurs de mouvement (binary_sensor de classe motion ou
+  occupancy), quel que soit leur nombre. La pièce est celle du capteur, ou de
+  son appareil, dans Home Assistant : ajouter ou déplacer un capteur ne
+  nécessite aucune modification de cette automation.
+
+  - Mouvement détecté : si aucune lumière de la pièce n'est allumée, elles sont
+    toutes allumées avec Natural Light. Un éclairage déjà allumé, éventuellement
+    réglé à la main, n'est pas modifié.
+  - Fin du mouvement : les lumières de la pièce sont éteintes, sauf si un autre
+    capteur de la même pièce détecte encore un mouvement.
+
+  Le délai avant extinction est celui du capteur lui-même.
+mode: parallel
+max: 20
+
+# Pas de liste de capteurs à maintenir : l'automation écoute tous les
+# changements d'état et ne retient que ceux des capteurs de mouvement.
+triggers:
+  - trigger: event
+    event_type: state_changed
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% set e = trigger.event.data %}
+      {{ e.entity_id.startswith('binary_sensor.')
+         and e.old_state is not none
+         and e.new_state is not none
+         and e.new_state.attributes.device_class in ['motion', 'occupancy']
+         and (e.old_state.state, e.new_state.state) in [('off', 'on'), ('on', 'off')]
+         and area_id(e.entity_id) is not none }}
+
+actions:
+  - variables:
+      sensor: "{{ trigger.event.data.entity_id }}"
+      target_area: "{{ area_id(sensor) }}"
+      motion_detected: "{{ trigger.event.data.new_state.state == 'on' }}"
+
+  - choose:
+      # ============================================================
+      # MOUVEMENT DÉTECTÉ -> Allumer avec Natural Light
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: "{{ motion_detected }}"
+          - condition: template
+            value_template: >-
+              {{ expand(area_entities(target_area))
+                 | selectattr('domain', 'eq', 'light')
+                 | selectattr('state', 'eq', 'on')
+                 | list | count == 0 }}
+        sequence:
+          - action: script.synchronized_lights_toggle
+            data:
+              area: "{{ target_area }}"
+              state: "on"
+
+      # ============================================================
+      # FIN DU MOUVEMENT -> Éteindre, si plus aucun mouvement dans la pièce
+      # ============================================================
+      - conditions:
+          - condition: template
+            value_template: "{{ not motion_detected }}"
+          - condition: template
+            value_template: >-
+              {{ expand(area_entities(target_area))
+                 | selectattr('domain', 'eq', 'binary_sensor')
+                 | selectattr('attributes.device_class', 'in', ['motion', 'occupancy'])
+                 | selectattr('state', 'eq', 'on')
+                 | list | count == 0 }}
+        sequence:
+          - action: script.synchronized_lights_toggle
+            data:
+              area: "{{ target_area }}"
+              state: "off"
