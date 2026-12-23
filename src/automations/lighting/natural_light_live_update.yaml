@@ -1,3 +1,4 @@
+id: natural_light_live_update
 alias: Natural Light - live update
 description: Met à jour Natural Light dans les pièces activées
 triggers:

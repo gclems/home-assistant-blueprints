@@ -7,7 +7,7 @@ Configuration Home Assistant sous forme de fichiers unitaires, assemblés par `b
 - **Script** : l'id est le nom du fichier sans `.yaml` (`build.sh` fait `basename`). `src/scripts/lighting/synchronized_lights_toggle.yaml` devient `script.synchronized_lights_toggle`. Le dossier n'a aucune incidence sur l'id, et il n'existe pas de champ `id:` dans un script.
 - Les scripts définis dans `packages/*.yaml` ont pour id leur clé sous `script:`.
 - Renommer un script impose de mettre à jour tous les appelants : `src/automations/`, `blueprints/`, `src/packages/` et les autres scripts. `build.sh` échoue si un `script.<id>` référencé n'existe pas (hors `turn_on`, `turn_off`, `toggle`, `reload`).
-- **Automations et scenes** : chaque fichier est un seul élément de liste (`build.sh` ajoute le `- `). Aucun id n'est dérivé du nom du fichier.
+- **Automations et scenes** : chaque fichier est un seul élément de liste (`build.sh` ajoute le `- `). Aucun id n'est dérivé du nom du fichier. Chaque automation porte un `id:` explicite, en snake_case, égal au nom du fichier : sans lui, HA n'enregistre pas ses traces.
 - Noms de fichiers en anglais, en snake_case. L'`alias` et les descriptions restent en français.
 
 ## Structure

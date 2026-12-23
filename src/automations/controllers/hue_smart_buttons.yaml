@@ -1,3 +1,4 @@
+id: hue_smart_buttons
 alias: Interrupteurs smart button Hue
 description: >
   Gère tous les Philips Hue Smart Button (ZHA), quel que soit leur nombre.

@@ -1,3 +1,4 @@
+id: motion_lights
 alias: Éclairage sur détection de mouvement
 description: >
   Gère tous les capteurs de mouvement (binary_sensor de classe motion ou
@@ -10,6 +11,10 @@ description: >
     réglé à la main, n'est pas modifié.
   - Fin du mouvement : les lumières de la pièce sont éteintes, sauf si un autre
     capteur de la même pièce détecte encore un mouvement.
+
+  Un appareil qui expose à la fois une entité motion et une entité occupancy
+  (Aqara P1 sous ZHA, dont l'occupation reste active une dizaine de minutes)
+  n'est suivi que par son entité motion.
 
   Le délai avant extinction est celui du capteur lui-même.
 mode: parallel
@@ -31,12 +36,41 @@ conditions:
          and e.new_state.attributes.device_class in ['motion', 'occupancy']
          and (e.old_state.state, e.new_state.state) in [('off', 'on'), ('on', 'off')]
          and area_id(e.entity_id) is not none }}
+  # Une entité occupancy est ignorée si son appareil a aussi une entité motion.
+  - condition: template
+    value_template: >-
+      {% set e = trigger.event.data %}
+      {% set device = device_id(e.entity_id) %}
+      {{ e.new_state.attributes.device_class == 'motion'
+         or device is none
+         or device_entities(device)
+            | select('is_state_attr', 'device_class', 'motion')
+            | list | count == 0 }}
 
 actions:
   - variables:
       sensor: "{{ trigger.event.data.entity_id }}"
       target_area: "{{ area_id(sensor) }}"
       motion_detected: "{{ trigger.event.data.new_state.state == 'on' }}"
+      # Capteurs de la pièce qui détectent encore un mouvement, avec la même
+      # règle que ci-dessus pour les appareils qui ont motion et occupancy.
+      active_sensors: >-
+        {% set ns = namespace(active=[]) %}
+        {% for s in expand(area_entities(target_area))
+                    | selectattr('domain', 'eq', 'binary_sensor')
+                    | selectattr('state', 'eq', 'on') %}
+          {% set cls = s.attributes.device_class | default(none) %}
+          {% set device = device_id(s.entity_id) %}
+          {% if cls == 'motion'
+                or (cls == 'occupancy'
+                    and (device is none
+                         or device_entities(device)
+                            | select('is_state_attr', 'device_class', 'motion')
+                            | list | count == 0)) %}
+            {% set ns.active = ns.active + [s.entity_id] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.active }}
 
   - choose:
       # ============================================================
@@ -64,12 +98,7 @@ actions:
           - condition: template
             value_template: "{{ not motion_detected }}"
           - condition: template
-            value_template: >-
-              {{ expand(area_entities(target_area))
-                 | selectattr('domain', 'eq', 'binary_sensor')
-                 | selectattr('attributes.device_class', 'in', ['motion', 'occupancy'])
-                 | selectattr('state', 'eq', 'on')
-                 | list | count == 0 }}
+            value_template: "{{ active_sensors | count == 0 }}"
         sequence:
           - action: script.synchronized_lights_toggle
             data:
