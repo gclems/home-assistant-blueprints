@@ -8,7 +8,9 @@ description: >
 
   - Mouvement détecté : si aucune lumière de la pièce n'est allumée, elles sont
     toutes allumées avec Natural Light. Un éclairage déjà allumé, éventuellement
-    réglé à la main, n'est pas modifié.
+    réglé à la main, n'est pas modifié. Si la pièce a un ou plusieurs capteurs
+    de luminosité, elle n'est allumée que si le plus sombre mesure moins que
+    le seuil illuminance_threshold. Sans mesure disponible, elle est allumée.
   - Fin du mouvement : les lumières de la pièce sont éteintes, sauf si un autre
     capteur de la même pièce détecte encore un mouvement.
 
@@ -49,6 +51,8 @@ conditions:
 
 actions:
   - variables:
+      # Seuil en lux : à partir de cette luminosité, on n'allume pas.
+      illuminance_threshold: 50
       sensor: "{{ trigger.event.data.entity_id }}"
       target_area: "{{ area_id(sensor) }}"
       motion_detected: "{{ trigger.event.data.new_state.state == 'on' }}"
@@ -86,6 +90,24 @@ actions:
                  | selectattr('state', 'eq', 'on')
                  | list | count == 0 }}
         sequence:
+          # Les capteurs Aqara ne mesurent la luminosité que lors d'un
+          # mouvement : la valeur connue peut dater de plusieurs heures, et la
+          # nouvelle arriver juste après le mouvement. S'il fait déjà sombre,
+          # on allume sans attendre ; sinon, on laisse 2 s à la nouvelle mesure
+          # pour passer sous le seuil, puis on abandonne.
+          - wait_template: >-
+              {% set lux = expand(area_entities(target_area))
+                 | selectattr('domain', 'eq', 'sensor')
+                 | selectattr('attributes.device_class', 'defined')
+                 | selectattr('attributes.device_class', 'eq', 'illuminance')
+                 | map(attribute='state')
+                 | select('is_number')
+                 | map('float')
+                 | list %}
+              {{ lux | count == 0 or lux | min < illuminance_threshold }}
+            timeout:
+              seconds: 2
+            continue_on_timeout: false
           - action: script.synchronized_lights_toggle
             data:
               area: "{{ target_area }}"
