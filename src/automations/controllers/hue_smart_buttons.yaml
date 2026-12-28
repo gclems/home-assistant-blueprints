@@ -12,11 +12,15 @@ triggers:
   - trigger: event
     event_type: zha_event
 
+# Le filtre sur le modèle est indispensable : pour un même appui, dimmers et
+# smart buttons émettent tous deux on_press puis on_short_release. Sans lui,
+# hue_dimmer_switches réagirait aussi et la pièce basculerait deux fois.
 conditions:
   - condition: template
     value_template: >-
       {% set e = trigger.event.data %}
       {{ device_attr(e.device_id, 'manufacturer') == 'Signify Netherlands B.V.'
+         and device_attr(e.device_id, 'model') in ['ROM001', 'RDM003', 'RDM005']
          and e.endpoint_id == 1
          and e.cluster_id == 64512
          and e.command == 'on_press'
