@@ -5,6 +5,8 @@ description: >
   L'area cible est résolue dynamiquement à partir de l'area assignée au
   device dans Home Assistant : ajouter, retirer ou déplacer un smart button
   ne nécessite aucune modification de cette automation.
+  Un smart button portant le label « commande_serrure » est ignoré ici : il
+  est géré par hue_smart_button_lock.
 mode: parallel
 max: 20
 
@@ -24,7 +26,8 @@ conditions:
          and e.endpoint_id == 1
          and e.cluster_id == 64512
          and e.command == 'on_press'
-         and area_id(e.device_id) is not none }}
+         and area_id(e.device_id) is not none
+         and 'commande_serrure' not in labels(e.device_id) }}
 
 actions:
   - action: script.synchronized_lights_toggle

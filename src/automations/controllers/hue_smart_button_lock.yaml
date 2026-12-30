@@ -1,0 +1,56 @@
+id: hue_smart_button_lock
+alias: Smart button Hue - Serrure
+description: >
+  Verrouille ou déverrouille la serrure de la pièce avec un Philips Hue Smart
+  Button (ZHA) portant le label « commande_serrure ». La serrure est celle de
+  l'area assignée au bouton dans Home Assistant. Sans ce label, le bouton est
+  géré par hue_smart_buttons et bascule les lumières.
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: event
+    event_type: zha_event
+
+# Même filtre que hue_smart_buttons, avec la condition inverse sur le label :
+# un bouton est toujours géré par une seule des deux automations.
+conditions:
+  - condition: template
+    value_template: >-
+      {% set e = trigger.event.data %}
+      {{ device_attr(e.device_id, 'manufacturer') == 'Signify Netherlands B.V.'
+         and device_attr(e.device_id, 'model') in ['ROM001', 'RDM003', 'RDM005']
+         and e.endpoint_id == 1
+         and e.cluster_id == 64512
+         and e.command == 'on_press'
+         and area_id(e.device_id) is not none
+         and 'commande_serrure' in labels(e.device_id) }}
+
+actions:
+  - variables:
+      locks: >-
+        {{ area_entities(area_id(trigger.event.data.device_id))
+           | select('match', 'lock\\.') | list }}
+
+  # Exactement une serrure dans la pièce, sinon on ne fait rien : mieux vaut un
+  # appui sans effet que d'ouvrir la mauvaise porte.
+  - condition: template
+    value_template: "{{ locks | count == 1 }}"
+
+  # Les deux états sont testés explicitement : une serrure indisponible, bloquée
+  # ou en mouvement ne reçoit aucune commande.
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(locks[0], 'locked') }}"
+        sequence:
+          - action: lock.unlock
+            target:
+              entity_id: "{{ locks[0] }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(locks[0], 'unlocked') }}"
+        sequence:
+          - action: lock.lock
+            target:
+              entity_id: "{{ locks[0] }}"
