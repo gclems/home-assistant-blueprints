@@ -1,0 +1,80 @@
+id: apartment_mode_defaults
+alias: Mode de l'appartement - Valeurs de départ
+description: >
+  Pose une seule fois les valeurs de départ des réglages du mode Jour / Nuit,
+  puis passe le témoin input_boolean.apartment_mode_initialized à « on » pour ne
+  plus jamais y toucher. Repasser le témoin à « off » rétablit ces valeurs.
+mode: single
+max_exceeded: silent
+
+# Un déploiement recharge tous les domaines en même temps, sans redémarrage :
+# les helpers peuvent apparaître avant ou après cette automation.
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: event
+    event_type: automation_reloaded
+  - trigger: state
+    entity_id: input_boolean.apartment_mode_initialized
+    to: "off"
+
+conditions:
+  - condition: template
+    value_template: "{{ not is_state('input_boolean.apartment_mode_initialized', 'on') }}"
+
+actions:
+  # Sans délai maximal : un appel vers un helper absent serait ignoré sans
+  # erreur, et les déclenchements reçus pendant l'attente sont perdus.
+  - wait_template: >-
+      {{ ['input_boolean.apartment_mode_initialized',
+          'input_number.night_motion_brightness',
+          'input_number.night_button_brightness',
+          'input_datetime.night_start',
+          'input_datetime.day_start',
+          'input_datetime.motion_wake_up_end']
+         | reject('has_value') | list | count == 0 }}
+
+  # Le témoin a pu n'apparaître que pendant l'attente, déjà à « on ».
+  - condition: state
+    entity_id: input_boolean.apartment_mode_initialized
+    state: "off"
+
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.night_motion_brightness
+    data:
+      value: 10
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.night_button_brightness
+    data:
+      value: 15
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.night_start
+    data:
+      time: "01:00:00"
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.day_start
+    data:
+      time: "07:00:00"
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.motion_wake_up_end
+    data:
+      time: "12:00:00"
+
+  # Si une valeur n'a pas été posée, le témoin reste à « off » : nouvel essai au
+  # prochain déclenchement.
+  - condition: template
+    value_template: >-
+      {{ states('input_number.night_motion_brightness') | float(0) == 10
+         and states('input_number.night_button_brightness') | float(0) == 15
+         and is_state('input_datetime.night_start', '01:00:00')
+         and is_state('input_datetime.day_start', '07:00:00')
+         and is_state('input_datetime.motion_wake_up_end', '12:00:00') }}
+
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.apartment_mode_initialized

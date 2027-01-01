@@ -1,0 +1,57 @@
+# Mode de l'appartement (Jour / Nuit) et ses réglages, modifiables dans
+# l'interface de Home Assistant.
+#
+# Ne pas ajouter `initial:` : la valeur serait réappliquée à chaque redémarrage,
+# alors que le mode et les réglages doivent y survivre. Les valeurs de départ
+# sont posées une seule fois par l'automation apartment_mode_defaults.
+input_select:
+  apartment_mode:
+    name: Mode de l'appartement
+    icon: mdi:theme-light-dark
+    # La première option est la valeur d'un helper neuf.
+    options:
+      - Jour
+      - Nuit
+
+input_number:
+  night_motion_brightness:
+    name: Nuit — Luminosité sur mouvement
+    icon: mdi:motion-sensor
+    min: 1
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+
+  night_button_brightness:
+    name: Nuit — Luminosité au bouton
+    icon: mdi:gesture-tap-button
+    min: 1
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+
+input_datetime:
+  night_start:
+    name: Nuit — Heure de passage automatique
+    icon: mdi:weather-night
+    has_date: false
+    has_time: true
+
+  day_start:
+    name: Jour — Heure à partir de laquelle il peut commencer
+    icon: mdi:weather-sunset-up
+    has_date: false
+    has_time: true
+
+  motion_wake_up_end:
+    name: Jour — Heure après laquelle un mouvement ne suffit plus
+    icon: mdi:motion-sensor-off
+    has_date: false
+    has_time: true
+
+# Témoin : « on » une fois les valeurs de départ posées. Le repasser à « off »
+# rétablit ces valeurs.
+input_boolean:
+  apartment_mode_initialized:
+    name: Mode de l'appartement — Réglages initialisés
+    icon: mdi:check-circle-outline

@@ -1,9 +1,16 @@
 id: natural_light_live_update
 alias: Natural Light - live update
-description: Met à jour Natural Light dans les pièces activées
+description: >
+  Met à jour Natural Light dans les pièces activées, sauf en mode Nuit.
 triggers:
   - trigger: time_pattern
     minutes: /5
+
+# En mode Nuit, les niveaux sont fixes et posés à l'allumage : une mise à jour
+# remonterait au niveau « bouton » une pièce allumée par un mouvement.
+conditions:
+  - condition: template
+    value_template: "{{ not is_state('input_select.apartment_mode', 'Nuit') }}"
 
 actions:
   - variables:

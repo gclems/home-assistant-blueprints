@@ -1,6 +1,7 @@
 alias: Bonne nuit
 description: >
-  Éteint toutes les lumières de la maison et verrouille toutes les serrures.
+  Éteint toutes les lumières de la maison, verrouille toutes les serrures et
+  passe l'appartement en mode Nuit.
 
   Les serrures sont découvertes automatiquement ; celles qui sont déjà
   verrouillées ne reçoivent pas d'ordre. Si l'une d'elles n'est toujours pas
@@ -30,7 +31,7 @@ sequence:
         {{ states.lock | rejectattr('state', 'eq', 'locked')
            | map(attribute='entity_id') | list }}
 
-  # Trois branches indépendantes : continue_on_error n'ignore que les erreurs
+  # Quatre branches indépendantes : continue_on_error n'ignore que les erreurs
   # prévues par Home Assistant. Une autre erreur (par exemple du client Matter)
   # arrête sa branche, mais ni l'extinction ni l'alerte.
   - parallel:
@@ -47,6 +48,13 @@ sequence:
             target:
               entity_id: "{{ locks_to_lock }}"
             continue_on_error: true
+
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.apartment_mode
+        data:
+          option: Nuit
+        continue_on_error: true
 
       - sequence:
           - wait_template: >-
@@ -124,9 +132,9 @@ sequence:
                                 - delay:
                                     seconds: 1
 
-                          # Natural Light a pu rallumer la pièce s'il s'est
-                          # déclenché pendant un clignotement : on éteint une
-                          # dernière fois.
+                          # Un mouvement (ou Natural Light, si le passage en
+                          # Nuit a échoué) a pu rallumer la pièce pendant un
+                          # clignotement : on éteint une dernière fois.
                           - action: light.turn_off
                             target:
                               area_id: "{{ area }}"

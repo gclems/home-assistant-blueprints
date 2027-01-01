@@ -12,6 +12,10 @@ description: >
   Avec `force_all_on` activé, toutes les lumières de la pièce sont ciblées,
   y compris celles qui sont éteintes. Elles sont alors allumées directement
   avec les valeurs Natural Light calculées, sans transition.
+
+  En mode Nuit, la courbe est remplacée par des valeurs fixes : 2000 K et le
+  niveau réglé pour un mouvement ou pour un bouton. L'heure de test, si elle est
+  fournie, montre toujours la courbe du Jour.
 mode: restart
 fields:
   area:
@@ -35,6 +39,16 @@ fields:
       Si activé, applique Natural Light à toutes les lumières de la pièce,
       y compris celles qui sont actuellement éteintes, et les allume directement
       avec les valeurs calculées.
+    required: false
+    default: false
+    selector:
+      boolean: {}
+
+  motion:
+    name: Mouvement
+    description: >
+      En mode Nuit, utilise le niveau réglé pour un mouvement au lieu de celui
+      réglé pour un bouton. Sans effet en mode Jour.
     required: false
     default: false
     selector:
@@ -252,6 +266,21 @@ sequence:
         {{ (dark_brightness
             - ([dark_brightness - day_brightness, 0] | max) * daylight)
            | round(0) }}
+
+  # Mode Nuit : valeurs fixes à la place de la courbe.
+  - variables:
+      night_mode: |
+        {{ is_state('input_select.apartment_mode', 'Nuit')
+           and not heure_test | default('', true) }}
+      night_brightness: |
+        {% if motion | default(false) | bool %}
+          {{ states('input_number.night_motion_brightness') | float(10) }}
+        {% else %}
+          {{ states('input_number.night_button_brightness') | float(15) }}
+        {% endif %}
+  - variables:
+      temperature: "{{ 2000 if night_mode else temperature }}"
+      brightness: "{{ night_brightness if night_mode else brightness }}"
 
   - variables:
       target_lights: |

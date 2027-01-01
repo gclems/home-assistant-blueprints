@@ -11,6 +11,8 @@ description: >
     réglé à la main, n'est pas modifié. Si la pièce a un ou plusieurs capteurs
     de luminosité, elle n'est allumée que si le plus sombre mesure moins que
     le seuil illuminance_threshold. Sans mesure disponible, elle est allumée.
+    Dans tous les cas, le mouvement peut faire passer l'appartement du mode
+    Nuit au mode Jour (voir « Réveil de l'appartement »).
   - Fin du mouvement : les lumières de la pièce sont éteintes, sauf si un autre
     capteur de la même pièce détecte encore un mouvement.
 
@@ -76,6 +78,16 @@ actions:
         {% endfor %}
         {{ ns.active }}
 
+  # Avant les tests ci-dessous : un mouvement dans une pièce claire ou déjà
+  # éclairée signale aussi le réveil.
+  - if:
+      - condition: template
+        value_template: "{{ motion_detected }}"
+    then:
+      - action: script.apartment_wake_up
+        data:
+          motion: true
+
   - choose:
       # ============================================================
       # MOUVEMENT DÉTECTÉ -> Allumer avec Natural Light
@@ -112,6 +124,7 @@ actions:
             data:
               area: "{{ target_area }}"
               state: "on"
+              motion: true
 
       # ============================================================
       # FIN DU MOUVEMENT -> Éteindre, si plus aucun mouvement dans la pièce

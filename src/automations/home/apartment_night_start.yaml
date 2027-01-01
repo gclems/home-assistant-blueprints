@@ -1,0 +1,72 @@
+id: apartment_night_start
+alias: Mode Nuit - Passage automatique
+description: >
+  À l'heure réglée dans input_datetime.night_start, passe l'appartement en mode
+  Nuit et adoucit toutes les lumières allumées, y compris celles réglées à la
+  main : 2000 K et niveau « bouton » de la Nuit. Rien n'est éteint ni verrouillé,
+  contrairement à « Bonne nuit ». Ne fait rien si le mode est déjà Nuit.
+mode: single
+
+triggers:
+  - trigger: time
+    at: input_datetime.night_start
+
+conditions:
+  - condition: template
+    value_template: "{{ not is_state('input_select.apartment_mode', 'Nuit') }}"
+
+actions:
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.apartment_mode
+    data:
+      option: Nuit
+
+  # natural_light_live_update se déclenche à la même seconde et a pu lire le mode
+  # Jour : on laisse ses commandes se terminer pour passer après elles.
+  - delay:
+      seconds: 5
+
+  # Une seule commande par groupe, comme dans script.natural_light. Ce script
+  # n'est pas appelé ici : il ne traite qu'une pièce, et un nouvel appel
+  # interrompt le précédent.
+  - variables:
+      lit_lights: >-
+        {{ states.light | selectattr('state', 'eq', 'on')
+           | map(attribute='entity_id') | list }}
+      color_temp_lights: >-
+        {% set ns = namespace(lights=[]) %}
+        {% for l in lit_lights %}
+          {% if 'color_temp' in (state_attr(l, 'supported_color_modes') or []) %}
+            {% set ns.lights = ns.lights + [l] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.lights }}
+      brightness_only_lights: >-
+        {{ lit_lights | reject('in', color_temp_lights) | list }}
+      night_brightness: >-
+        {{ states('input_number.night_button_brightness') | float(15) | round(0) }}
+
+  - parallel:
+      - if:
+          - condition: template
+            value_template: "{{ color_temp_lights | length > 0 }}"
+        then:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ color_temp_lights }}"
+            data:
+              color_temp_kelvin: 2000
+              brightness_pct: "{{ night_brightness | int }}"
+              transition: 5
+
+      - if:
+          - condition: template
+            value_template: "{{ brightness_only_lights | length > 0 }}"
+        then:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ brightness_only_lights }}"
+            data:
+              brightness_pct: "{{ night_brightness | int }}"
+              transition: 5
