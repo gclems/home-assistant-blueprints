@@ -5,6 +5,9 @@ description: >
   L'area cible est résolue dynamiquement à partir de l'area assignée au
   device dans Home Assistant : ajouter, retirer ou déplacer un dimmer switch
   ne nécessite aucune modification de cette automation.
+
+  Un appui long sur Power lance « Bonne nuit » pour toute la maison : lumières
+  éteintes et serrures verrouillées.
 mode: parallel
 max: 20
 
@@ -50,13 +53,21 @@ actions:
               area: "{{ target_area }}"
 
       # ============================================================
-      # POWER — HOLD -> No action defined
+      # POWER — HOLD -> Good night (whole house)
       # ============================================================
       - conditions:
           - condition: template
             value_template: >-
               {{ trigger.event.data.command == 'on_hold' }}
-        sequence: []
+        sequence:
+          # on_hold est répété tant que le bouton est maintenu. script.turn_on
+          # n'attend pas la fin du script, qui ignore lui-même les répétitions.
+          - action: script.turn_on
+            target:
+              entity_id: script.good_night
+            data:
+              variables:
+                area: "{{ target_area }}"
 
       # ============================================================
       # BRIGHTNESS + — SHORT PRESS -> Increase brightness by 5%

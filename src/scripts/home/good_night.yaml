@@ -1,0 +1,143 @@
+alias: Bonne nuit
+description: >
+  Éteint toutes les lumières de la maison et verrouille toutes les serrures.
+
+  Les serrures sont découvertes automatiquement ; celles qui sont déjà
+  verrouillées ne reçoivent pas d'ordre. Si l'une d'elles n'est toujours pas
+  verrouillée après 30 secondes, une notification est envoyée aux téléphones et
+  affichée dans Home Assistant, et les lumières de la pièce indiquée clignotent
+  faiblement, puis s'éteignent. La notification de Home Assistant est effacée au
+  prochain appel où toutes les serrures sont verrouillées.
+
+fields:
+  area:
+    name: Pièce
+    description: >
+      Pièce dont les lumières clignotent si une serrure n'a pas pu être
+      verrouillée. Sans pièce, seules les notifications sont envoyées.
+    required: false
+    selector:
+      area: null
+
+# Un dimmer répète on_hold tant que le bouton est maintenu : les appels reçus
+# pendant l'exécution sont ignorés.
+mode: single
+max_exceeded: silent
+
+sequence:
+  - variables:
+      locks_to_lock: >-
+        {{ states.lock | rejectattr('state', 'eq', 'locked')
+           | map(attribute='entity_id') | list }}
+
+  # Trois branches indépendantes : continue_on_error n'ignore que les erreurs
+  # prévues par Home Assistant. Une autre erreur (par exemple du client Matter)
+  # arrête sa branche, mais ni l'extinction ni l'alerte.
+  - parallel:
+      - action: light.turn_off
+        target:
+          entity_id: all
+        continue_on_error: true
+
+      - if:
+          - condition: template
+            value_template: "{{ locks_to_lock | count > 0 }}"
+        then:
+          - action: lock.lock
+            target:
+              entity_id: "{{ locks_to_lock }}"
+            continue_on_error: true
+
+      - sequence:
+          - wait_template: >-
+              {{ locks_to_lock | reject('is_state', 'locked') | list | count == 0 }}
+            timeout:
+              seconds: 30
+            continue_on_timeout: true
+
+          # Tout état autre que « locked » est un échec : sur l'Aqara U200, un
+          # blocage peut apparaître comme « unlocked ».
+          - variables:
+              failed_locks: >-
+                {{ locks_to_lock | reject('is_state', 'locked') | list }}
+
+          - if:
+              - condition: template
+                value_template: "{{ failed_locks | count > 0 }}"
+            then:
+              - variables:
+                  alert_title: "Bonne nuit : porte non verrouillée"
+                  alert_message: >-
+                    Verrouillage non confirmé :
+                    {% for lock in failed_locks -%}
+                    {{ state_attr(lock, 'friendly_name') or lock }}
+                    (état : {{ states(lock) }}){{ '' if loop.last else ', ' }}
+                    {%- endfor %}.
+                    Vérifie la porte.
+
+              # Le téléphone a sa propre branche : continue_on_error n'ignore
+              # pas une action inexistante, qui arrêterait les autres signaux.
+              - parallel:
+                  # Sans autre service de notification configuré, notify.notify
+                  # est fourni par l'application mobile et vise tous les
+                  # téléphones enregistrés. Contrairement aux entités notify,
+                  # il accepte un tag : une alerte remplace la précédente.
+                  - action: notify.notify
+                    data:
+                      title: "{{ alert_title }}"
+                      message: "{{ alert_message }}"
+                      data:
+                        tag: good_night_lock_failed
+                        # Android : livraison immédiate, même en veille.
+                        ttl: 0
+                        priority: high
+                    continue_on_error: true
+
+                  - sequence:
+                      - action: persistent_notification.create
+                        data:
+                          notification_id: good_night_lock_failed
+                          title: "{{ alert_title }}"
+                          message: "{{ alert_message }}"
+                        continue_on_error: true
+
+                      - if:
+                          - condition: template
+                            value_template: "{{ area | default('', true) != '' }}"
+                        then:
+                          - repeat:
+                              count: 3
+                              sequence:
+                                - action: light.turn_on
+                                  target:
+                                    area_id: "{{ area }}"
+                                  data:
+                                    brightness_pct: 10
+                                    transition: 0
+                                  continue_on_error: true
+                                - delay:
+                                    seconds: 1
+                                - action: light.turn_off
+                                  target:
+                                    area_id: "{{ area }}"
+                                  continue_on_error: true
+                                - delay:
+                                    seconds: 1
+
+                          # Natural Light a pu rallumer la pièce s'il s'est
+                          # déclenché pendant un clignotement : on éteint une
+                          # dernière fois.
+                          - action: light.turn_off
+                            target:
+                              area_id: "{{ area }}"
+                            continue_on_error: true
+            else:
+              - action: persistent_notification.dismiss
+                data:
+                  notification_id: good_night_lock_failed
+                continue_on_error: true
+
+          # Quand tout est déjà éteint et verrouillé, le script se terminerait
+          # aussitôt et chaque répétition de on_hold le relancerait.
+          - delay:
+              seconds: 5
