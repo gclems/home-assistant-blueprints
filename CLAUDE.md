@@ -18,6 +18,15 @@ Configuration Home Assistant sous forme de fichiers unitaires, assemblés par `b
 - `build.sh` assemble `src/automations/`, `src/scripts/` et `src/scenes/` dans `generated/` (chargé par les clés `automation generated:`, `script generated:` et `scene generated:` de `configuration.yaml`), **pas** dans `automations.yaml`, `scripts.yaml` et `scenes.yaml`. Ces trois fichiers appartiennent à Home Assistant, qui y enregistre ce qui est créé depuis l'interface (dont les automations issues d'un blueprint). Le CI ne les déploie jamais : ne pas revenir là-dessus, chaque déploiement effacerait ce que l'interface y a écrit. Pas de package non plus : en fusionnant un package, HA supprime les dictionnaires vides des scripts (`boolean: {}`).
 - `blueprints/` : versionné ici mais **jamais déployé par le CI** (dossier géré par HA, import via l'UI). Après une modification, le blueprint doit être ré-importé dans HA à la main.
 
+## Mode de l'appartement
+
+`input_select.apartment_mode` (`Jour` / `Nuit`) et ses réglages (intensités, heures) sont définis dans `src/packages/apartment_mode.yaml`.
+
+- **Vers Nuit** : `script.good_night`, ou l'automation `apartment_night_start` à l'heure réglée.
+- **Vers Jour** : uniquement `script.apartment_wake_up`, appelé par `motion_lights` (mouvement) et `synchronized_lights_toggle` (allumage au bouton). C'est lui qui décide selon l'heure.
+- **Effet** : `script.natural_light` remplace sa courbe par des valeurs fixes en Nuit, et `natural_light_live_update` ne fait rien. Un nouvel appelant déclenché par un mouvement doit passer `motion: true`.
+- **Pas d'`initial:`** sur ces helpers : HA réappliquerait la valeur à chaque redémarrage. Les valeurs de départ sont posées une seule fois par l'automation `apartment_mode_defaults`.
+
 ## Vérifier
 
 `./build.sh` génère `build/` et contrôle les références de scripts. Le CI enchaîne avec `check_config` de Home Assistant.

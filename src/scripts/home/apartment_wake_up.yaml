@@ -1,0 +1,44 @@
+alias: Réveil de l'appartement
+description: >
+  Passe l'appartement du mode Nuit au mode Jour, si l'heure le permet. À appeler
+  quand un mouvement est détecté ou qu'un bouton allume une pièce.
+
+  - Mouvement : entre le début du jour et la fin de la plage « mouvement ».
+  - Bouton : à partir du début du jour, jusqu'au passage automatique en Nuit si
+    celui-ci est réglé plus tard dans la même journée (par exemple 23h).
+
+  Dans tous les autres cas, le script ne fait rien.
+
+fields:
+  motion:
+    name: Mouvement
+    description: >
+      Activé si l'appel vient d'un mouvement, désactivé s'il vient d'un bouton.
+    required: false
+    default: false
+    selector:
+      boolean: {}
+
+# Plusieurs capteurs et boutons peuvent se déclencher en même temps, et un
+# mouvement refusé ne doit pas faire perdre un appui sur un bouton.
+mode: parallel
+max: 50
+
+sequence:
+  # Les heures sont au format HH:MM:SS : l'ordre des textes est celui des heures.
+  - condition: template
+    value_template: >-
+      {% set time = now().strftime('%H:%M:%S') %}
+      {% set day_start = states('input_datetime.day_start') %}
+      {% set night_start = states('input_datetime.night_start') %}
+      {{ is_state('input_select.apartment_mode', 'Nuit')
+         and time >= day_start
+         and (time < states('input_datetime.motion_wake_up_end')
+              if motion | default(false) | bool
+              else night_start <= day_start or time < night_start) }}
+
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.apartment_mode
+    data:
+      option: Jour

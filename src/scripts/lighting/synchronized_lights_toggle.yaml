@@ -16,6 +16,9 @@ description: >
   Si un état cible est fourni, le script force directement toutes les lumières
   de la pièce dans cet état.
 
+  Un allumage au bouton peut faire passer l'appartement du mode Nuit au mode
+  Jour (voir « Réveil de l'appartement »).
+
   Le script constitue le point d'entrée pour les actions d'allumage et
   d'extinction synchronisées d'une pièce.
 
@@ -39,6 +42,17 @@ fields:
           - "on"
           - "off"
 
+  motion:
+    name: Mouvement
+    description: >
+      À activer si l'appel vient d'un mouvement plutôt que d'un bouton : la
+      pièce est alors moins éclairée en mode Nuit, et l'allumage ne fait pas
+      passer l'appartement en mode Jour.
+    required: false
+    default: false
+    selector:
+      boolean: {}
+
 sequence:
   # Toute action d'éclairage synchronisé réactive Natural Light pour la pièce.
   - action: script.natural_light_enable_area
@@ -51,10 +65,18 @@ sequence:
           - condition: template
             value_template: "{{ state == 'on' }}"
         sequence:
+          # Avant l'allumage, pour que la pièce s'allume directement au niveau
+          # du Jour. Un mouvement est déjà signalé par motion_lights.
+          - if:
+              - condition: template
+                value_template: "{{ not motion | default(false) | bool }}"
+            then:
+              - action: script.apartment_wake_up
           - action: script.natural_light
             data:
               area: "{{ area }}"
               force_all_on: true
+              motion: "{{ motion | default(false) | bool }}"
 
       # État explicitement demandé : OFF
       - conditions:
@@ -84,10 +106,16 @@ sequence:
 
         # Aucune lumière allumée → allumer toute la pièce avec Natural Light.
         default:
+          - if:
+              - condition: template
+                value_template: "{{ not motion | default(false) | bool }}"
+            then:
+              - action: script.apartment_wake_up
           - action: script.natural_light
             data:
               area: "{{ area }}"
               force_all_on: true
+              motion: "{{ motion | default(false) | bool }}"
 
 # Queued so that toggles from several controllers (or several Tap Dial buttons
 # pressed in a row) are all applied, one after the other, instead of being

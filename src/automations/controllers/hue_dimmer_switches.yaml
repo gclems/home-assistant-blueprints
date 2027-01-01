@@ -7,7 +7,7 @@ description: >
   ne nécessite aucune modification de cette automation.
 
   Un appui long sur Power lance « Bonne nuit » pour toute la maison : lumières
-  éteintes et serrures verrouillées.
+  éteintes et passage en mode Nuit.
 mode: parallel
 max: 20
 
@@ -65,9 +65,6 @@ actions:
           - action: script.turn_on
             target:
               entity_id: script.good_night
-            data:
-              variables:
-                area: "{{ target_area }}"
 
       # ============================================================
       # BRIGHTNESS + — SHORT PRESS -> Increase brightness by 5%
