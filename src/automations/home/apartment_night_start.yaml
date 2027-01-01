@@ -3,7 +3,7 @@ alias: Mode Nuit - Passage automatique
 description: >
   À l'heure réglée dans input_datetime.night_start, passe l'appartement en mode
   Nuit et adoucit toutes les lumières allumées, y compris celles réglées à la
-  main : 2000 K et niveau « bouton » de la Nuit. Rien n'est éteint ni verrouillé,
+  main : 2000 K et niveau « bouton » de la Nuit. Rien n'est éteint,
   contrairement à « Bonne nuit ». Ne fait rien si le mode est déjà Nuit.
 mode: single
 
